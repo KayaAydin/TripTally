@@ -13,6 +13,17 @@ self.addEventListener('message', e => {
 });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
+  if (e.request.method === 'POST' && u.origin === location.origin && u.pathname.endsWith('/share')) {
+    // Android's Share menu posts the pictures here; hand them to the app
+    e.respondWith((async () => {
+      try {
+        const files = (await e.request.formData()).getAll('shots'), c = await caches.open('shared-triptally');
+        await Promise.all(files.map((f, i) => c.put('shared-' + Date.now() + '-' + i, new Response(f, { headers: { 'content-type': f.type || 'image/png', 'x-name': encodeURIComponent(f.name || ''), 'x-time': String(f.lastModified || Date.now()) } }))));
+      } catch (err) { /* the app opens either way */ }
+      return Response.redirect('./?shared=1', 303);
+    })());
+    return;
+  }
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(e.request, { ignoreSearch: true });

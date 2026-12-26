@@ -11,6 +11,10 @@ Track delivery trips, tips, incentives, miles and Tuesday deposits from screensh
 - **iPhone:** open the link in Safari, tap Share, then **Add to Home Screen**. Open it from there *before* adding trips.
 - **Android:** open the link in Chrome, open the menu, then **Install app**.
 
+## Add a screenshot fast
+- **iPhone:** take the screenshot, tap its preview, choose **Copy and Delete**, then open TripTally and tap **Paste screenshot**.
+- **Android:** take the screenshot, tap **Share**, then **TripTally** (the app must be installed first).
+
 ## Your data
 Trips stay on your phone. Nothing is uploaded, and the public repository never contains them. Don't add your backup file to the repository.
 Use **Settings > Save a backup** now and then.

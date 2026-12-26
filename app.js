@@ -163,7 +163,7 @@
     if (!S.trips.length && !S.incentives.length) return `${top('TripTally')}${installCard()}
       <div class="sign-wrap"><div class="sign"><div><p class="when" style="color:inherit;margin:0;font-size:26px;font-weight:800">Know what Tuesday pays before it lands</p>
       <p style="font-size:17px;line-height:1.4">Upload your trip screenshots. Each one becomes base pay and tip, sorted into your two deposits.</p></div></div></div>
-      <div class="btns"><button class="btn main" data-act="pick">Upload trip screenshots</button></div>
+      <div class="btns"><button class="btn main" data-act="pick">Upload trip screenshots</button><button class="btn" style="background:var(--card)" data-act="paste">Paste a screenshot</button></div>
       <section><h2 style="margin-bottom:8px">How to get the screenshots</h2><ol class="steps"><li>In the driver app, open a finished trip from your earnings.</li><li>Take a screenshot that shows the pay and the pickup and delivery times.</li><li>Upload as many as you like at once. Spark's Incentives screen works too.</li></ol>
       <p class="note" style="margin-top:12px">Screenshots are read on your phone and never leave it.</p></section>
       <div class="btns"><button class="btn" style="background:var(--card)" data-act="restore">Restore a backup</button></div>`;
@@ -190,7 +190,8 @@
         <div class="when">${fmt(pd, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
         <div class="sum">${usd(d.s.total)}</div>
         <dl class="num"><dt>${d.baseName}</dt><dd>${usd(d.base)}</dd><dt>${d.tipsName}</dt><dd>${usd(d.tips)}</dd></dl>
-        <p>${foot}${d.s.open ? ` ${plural(d.s.open, 'tip')} not final yet.` : ''}</p></div></div></div>
+        <p>${foot}${d.s.open ? ` ${plural(d.s.open, 'tip')} not final yet.` : ''}</p></div></div>
+        <div class="btns" style="margin-top:14px"><button class="btn main" data-act="paste">Paste screenshot</button><button class="btn" style="background:var(--card)" data-act="pick">Choose photos</button></div></div>
       ${dayBlock}${incentiveBlock()}${weekChart()}${goalBlock()}`;
   }
 
@@ -425,7 +426,8 @@
   }
 
   function addSheet() {
-    open('Add', `<div class="rows"><button class="row" data-act="pick"><b>Upload screenshots</b><span></span><small>Trips or Spark's Incentives screen, one or many.</small></button>
+    open('Add', `<div class="rows"><button class="row" data-act="paste"><b>Paste a screenshot</b><span></span><small>The one you just copied.</small></button>
+      <button class="row" data-act="pick"><b>Choose photos</b><span></span><small>Trips or Spark's Incentives screen, one or many.</small></button>
       <button class="row" data-act="miles"><b>Log today's miles</b><span></span><small>Total miles or odometer readings. You can change the day.</small></button>
       <button class="row" data-act="manual"><b>Enter a trip by hand</b><span></span><small>For when you don't have a screenshot.</small></button>
       <button class="row" data-act="incentive"><b>Add an incentive</b><span></span><small>One you earned, or one you're working toward.</small></button></div>`);
@@ -625,8 +627,39 @@
 
   /* ================= events ================= */
   const pick = () => { $('#shots').value = ''; $('#shots').click(); };
+  // Must start straight from the tap: the phone shows its own Paste bubble and waits for it.
+  function paste() {
+    if (importing) return;
+    if (!navigator.clipboard || !navigator.clipboard.read) { howTo(); return; }
+    navigator.clipboard.read().then(async items => {
+      const files = [];
+      for (const it of items) {
+        const type = it.types.find(t => t.startsWith('image/'));
+        if (type) files.push(new File([await it.getType(type)], 'pasted.png', { type, lastModified: Date.now() }));
+      }
+      if (files.length) importShots(files); else howTo('There\'s no screenshot copied yet.');
+    }).catch(() => howTo('Nothing was pasted. If your phone shows a Paste bubble, tap it.'));
+  }
+  function howTo(why) {
+    open('Paste a screenshot', `${why ? `<p>${why}</p>` : ''}<ol class="steps"><li>Take the screenshot in Spark, then tap the small preview in the corner.</li><li>Tap Done or the check mark, then "Copy and Delete". It skips your photo library.</li><li>Open TripTally and tap Paste screenshot.</li></ol>
+      <div class="btns"><button class="btn main" data-act="paste">Paste screenshot</button><button class="btn" style="background:var(--card)" data-act="pick">Choose photos</button></div>`);
+  }
+  // Android: screenshots sent from the Share menu wait here for the app to open
+  async function takeShared() {
+    if (!/[?&]shared/.test(location.search)) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const c = await caches.open('shared-triptally'), files = [];
+      for (const k of await c.keys()) {
+        const res = await c.match(k), b = await res.blob();
+        files.push(new File([b], decodeURIComponent(res.headers.get('x-name') || 'shared.png'), { type: b.type, lastModified: +res.headers.get('x-time') || Date.now() }));
+        await c.delete(k);
+      }
+      if (files.length) importShots(files);
+    } catch (e) { toast('That share didn\'t come through. Try again.'); }
+  }
   const ACT = {
-    tab: e => { tab = e.dataset.tab; render(); }, add: addSheet, close, settings: settingsSheet, pick,
+    tab: e => { tab = e.dataset.tab; render(); }, add: addSheet, paste, close, settings: settingsSheet, pick,
     week: e => { homeWeek = e.dataset.w; render(true); }, range: e => { range = e.dataset.r; render(true); }, filter: e => { filter = e.dataset.f; render(true); },
     trip: e => tripSheet(e.dataset.id), day: e => daySheet(e.dataset.date), miles: e => milesSheet(e.dataset.date || today()), deposit: e => depositSheet(e.dataset.w, e.dataset.k), incentive: e => incentiveSheet(e.dataset.id),
     manual: () => editSheet({ id: uid(), isNew: true, trip: null, date: today(), pickup: null, store: '', address: '', shop: 0, base: null, tips: 0, incentive: 0, stops: [], tipSeen: 0, tipFinal: false }, n => { delete n.isNew; S.trips.push(n); save(); close(); toast('Saved trip'); }, 'Enter a trip'),
@@ -696,10 +729,12 @@
   document.addEventListener('submit', e => { const fm = e.target.closest('[data-form]'); if (!fm) return; e.preventDefault(); const r = FORM[fm.dataset.form](fm); if (r) { const x = $('#err'); if (x) { x.textContent = r; x.scrollIntoView({ block: 'center' }); } } });
   $('#shots').addEventListener('change', e => importShots(e.target.files));
   $('#restore').addEventListener('change', e => e.target.files[0] && restore(e.target.files[0]));
+  addEventListener('paste', e => { const im = [...(e.clipboardData ? e.clipboardData.files : [])].filter(x => x.type.startsWith('image/')); if (im.length && !sheet.open) { e.preventDefault(); importShots(im); } });
   addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => { e.preventDefault(); const im = [...e.dataTransfer.files].filter(x => x.type.startsWith('image/')); if (im.length && !sheet.open) importShots(im); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheet.open) render(true); });
 
   render();
+  takeShared();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => setTimeout(() => r.active && r.active.postMessage('warm'), 1500)).catch(() => {});
 })();
